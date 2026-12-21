@@ -29,8 +29,9 @@ paths:
 
 1. `actions/checkout`, Node `24.21.0`, pnpm from `packageManager` in `package.json` (12.4.1).
 2. `pnpm install`.
-3. `pnpm publish --access public --no-git-checks` with `NPM_TOKEN`. npm runs the `prepublishOnly` script
-   first: `CI=1 pnpm clean && pnpm test && pnpm build`. A failing test blocks the publish.
+3. `pnpm publish --access public --no-git-checks`, signed in to npm by trusted publishing: the job's
+   `id-token: write` lets pnpm request a GitHub OIDC token. npm runs the `prepublishOnly` script first:
+   `CI=1 pnpm clean && pnpm test && pnpm build`. A failing test blocks the publish.
 
 So a release is:
 

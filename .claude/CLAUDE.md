@@ -31,7 +31,7 @@ pnpm exec prettier --check src              # formatting
 pnpm build-docs                             # experimental MDX playground -> dist-docs/
 ```
 
-Baseline (8.22.0): 25 test files / 211 tests pass. `tsc` reports one pre-existing error in
+Baseline (after 8.23.0): 26 test files / 242 tests pass. `tsc` reports one pre-existing error in
 `src/docs/index.tsx` (no type declarations for `.mdx`; `src/docs` is excluded from the library build).
 ESLint reports 42 pre-existing errors, mostly `no-explicit-any` and `ban-ts-comment`. Do not add new ones.
 Do not mass-fix old ones inside an unrelated change.
@@ -105,7 +105,7 @@ src/
 - `min`/`max` mean value bounds for `type: 'number'` and length bounds for `string`, `email`, `numeric`.
   `numeric` stays a digits-only string; `number` is normalized to a JS number (thousand separators stripped).
 - A child form's change reaches every form above it within the same update: `parentField.__meta__.markFormChanged`
-  clears their `isFormValid`/`isFormSubmitted` and marks them dirty unless the change is `dirty: false`, and the
+  clears their `isFormValid`/`isFormSubmitted` and tells them whether the child is dirty, and the
   parent field is re-validated synchronously once the child's `formFieldsRef` holds the change. One change renders
   each affected form once; never defer child-to-parent work to a timeout, which renders the parent a second time.
 - Async validators receive `signal`; a previous in-flight validation for the same field is aborted on every new
@@ -114,6 +114,8 @@ src/
   swallowed; any other rejection becomes an `invalid` error with the rejection message.
 - `resetValue()` never validates, same as `resetForm()`. `isDirty` compares normalized values independent of
   validation, so an invalid value that equals the default is not dirty.
+- `isFormDirty` is derived, not a flag set on change (architecture.md, section 7). Write a field's `rawValue` only
+  through `getNextFormFieldState` or `getNextResetField`, which compute its `isDirty` with it.
 - Using `storage` without `name` throws. Only root forms persist; child forms cannot pass `name`, `storage`, or
   `readDefaultsFromStorage`.
 - `src/__tests__/use-honey-form.nested-forms.tsx` is missing the `.spec` suffix, so vitest never runs it

@@ -16,6 +16,8 @@ import {
   createFormField,
   executeFieldValidator,
   executeFieldValidatorAsync,
+  getNextAcceptedField,
+  getNextAcceptedFields,
   getNextErredField,
   getNextFieldsState,
   getNextErrorsFreeField,
@@ -37,6 +39,7 @@ import {
   iterateFormFields,
   convertServerErrors,
   runChildFormsValidation,
+  mapFormFields,
   mapFormFieldsAsync,
   saveFormToStorage,
   removeFormFromLs,
@@ -73,6 +76,7 @@ import type {
   HoneyFormBaseExecutionContext,
   HoneyFormField,
   HoneyFormServerErrors,
+  HoneyFormId,
 } from '../../types';
 
 const FORM_DEFAULTS = {};
@@ -127,7 +131,14 @@ export const useForm = <
   const formSubmitValuesRef = useRef<Nullable<Form>>(null);
   const formErrorsRef = useRef<Nullable<HoneyFormErrors<Form>>>(null);
   const formFieldsValidationControllerRef = useRef<HoneyFormFieldsValidationController<Form>>({});
-  const isFormDirtyRef = useRef(false);
+  /**
+   * The child forms that are dirty, each with the function that takes its values as the ones its
+   * later changes are compared with. One unmounted while dirty stays here, as its change is gone
+   * rather than taken back.
+   */
+  const dirtyChildFormsRef = useRef(new Map<HoneyFormId, () => void>());
+  // A dirty field removed from the form is not among the fields to tell its change from
+  const isDirtyFieldRemovedRef = useRef(false);
   const isFormValidRef = useRef(false);
   const isFormSubmittedRef = useRef(false);
   const totalFormSubmissionsRef = useRef(0);
@@ -146,6 +157,57 @@ export const useForm = <
   };
 
   /**
+   * Whether any value differs from the one it started from, in this form or in a form nested in it.
+   */
+  const checkIsFormDirty = () =>
+    isDirtyFieldRemovedRef.current ||
+    dirtyChildFormsRef.current.size > 0 ||
+    Object.values(resolveFormFields()).some(
+      (formField: HoneyFormField<Form, keyof Form, FormContext>) => formField.isDirty,
+    );
+
+  /**
+   * Forgets the changes the form's fields do not hold themselves.
+   */
+  const clearUnheldChanges = () => {
+    dirtyChildFormsRef.current.clear();
+    isDirtyFieldRemovedRef.current = false;
+  };
+
+  /**
+   * Takes the current values, those of the child forms included, as the ones later changes are
+   * compared with, which leaves the form clean.
+   */
+  const acceptFormChanges = () => {
+    if (!checkIsFormDirty()) {
+      return;
+    }
+
+    dirtyChildFormsRef.current.forEach(acceptChildFormChanges => acceptChildFormChanges());
+    clearUnheldChanges();
+
+    const nextFormFields = mapFormFields(resolveFormFields(), (_, formField) =>
+      getNextAcceptedField(formField),
+    );
+
+    formFieldsRef.current = nextFormFields;
+    setFormFields(nextFormFields);
+  };
+
+  /**
+   * Applies a change made in this form to the form it is nested in. Called once `formFieldsRef`
+   * holds the change, as it says whether this form is dirty after it.
+   */
+  const markParentFormChanged = (keepFormStates = false) => {
+    parentField?.__meta__.markFormChanged({
+      childFormId: formId,
+      isChildFormDirty: checkIsFormDirty(),
+      acceptChildFormChanges: acceptFormChanges,
+      keepFormStates,
+    });
+  };
+
+  /**
    * Applies a change made in one of the child forms to this form, as a field value change of its
    * own, and passes it on to the form this one is nested in.
    *
@@ -153,24 +215,33 @@ export const useForm = <
    * its states flips with it. It is called within the child form's update, so both forms are
    * rendered once, together.
    */
-  const markFormChanged: HoneyFormMarkChanged = ({ dirty }) => {
-    const isFormStateChanged =
-      isFormValidRef.current || isFormSubmittedRef.current || (dirty && !isFormDirtyRef.current);
+  const markFormChanged: HoneyFormMarkChanged = ({
+    childFormId,
+    isChildFormDirty,
+    acceptChildFormChanges,
+    keepFormStates,
+  }) => {
+    const wasFormDirty = checkIsFormDirty();
 
-    isFormValidRef.current = false;
-    isFormSubmittedRef.current = false;
-
-    if (dirty) {
-      isFormDirtyRef.current = true;
+    if (isChildFormDirty) {
+      dirtyChildFormsRef.current.set(childFormId, acceptChildFormChanges);
+    } else {
+      dirtyChildFormsRef.current.delete(childFormId);
     }
 
-    if (isFormStateChanged) {
+    const isFormStateCleared =
+      !keepFormStates && (isFormValidRef.current || isFormSubmittedRef.current);
+
+    if (isFormStateCleared) {
+      isFormValidRef.current = false;
+      isFormSubmittedRef.current = false;
+    }
+
+    if (isFormStateCleared || checkIsFormDirty() !== wasFormDirty) {
       rerenderForm();
     }
 
-    if (parentField) {
-      parentField.__meta__.markFormChanged({ dirty });
-    }
+    markParentFormChanged(keepFormStates);
   };
 
   /**
@@ -302,14 +373,6 @@ export const useForm = <
     ) => {
       const formFields = resolveFormFields();
 
-      if (dirty) {
-        isFormDirtyRef.current = true;
-
-        if (parentField) {
-          parentField.__meta__.markFormChanged({ dirty });
-        }
-      }
-
       const nextFormFields = formChangeProcessor(
         null,
         () => {
@@ -327,7 +390,7 @@ export const useForm = <
               `[@react-hive/honey-form]: Attempted to set value for non-existent field "${fieldName.toString()}"`,
             );
 
-            if (!updateDirtyValues && nextFormFields[fieldName].isDirty) {
+            if (!updateDirtyValues && formFields[fieldName].isDirty) {
               return;
             }
 
@@ -371,6 +434,10 @@ export const useForm = <
             });
           });
 
+          if (!dirty) {
+            nextFormFields = getNextAcceptedFields(formFields, nextFormFields);
+          }
+
           formValues = getFormValues(nextFormFields);
 
           const executionContext: HoneyFormBaseExecutionContext<Form, FormContext> = {
@@ -393,6 +460,9 @@ export const useForm = <
       setFormFields(nextFormFields);
 
       if (parentField) {
+        // Values set without marking the form dirty, such as its defaults, are not a change of the
+        // parent form, which only follows whether this form is still dirty
+        markParentFormChanged(!dirty);
         parentField.validate();
       }
     },
@@ -458,14 +528,6 @@ export const useForm = <
     isFormValidRef.current = false;
     isFormSubmittedRef.current = false;
 
-    if (dirty) {
-      isFormDirtyRef.current = true;
-    }
-
-    if (parentField) {
-      parentField.__meta__.markFormChanged({ dirty });
-    }
-
     const executionContext: HoneyFormBaseExecutionContext<Form, FormContext> = {
       formFields,
       formContext: formContextRef.current,
@@ -489,6 +551,7 @@ export const useForm = <
           executionContext,
           formFieldsValidationControllerRef,
           parentField,
+          dirty,
           format,
           // Apply the new default value within the same update, so `isDirty` is computed against it
           ...('defaultValue' in options && {
@@ -541,6 +604,8 @@ export const useForm = <
 
     formFieldsRef.current = nextFormFields;
     setFormFields(nextFormFields);
+
+    markParentFormChanged();
 
     if (parentField && shouldValidateParentField) {
       // The parent field reads this form's values from `formFieldsRef`, so it's validated after them,
@@ -671,7 +736,7 @@ export const useForm = <
 
   const {
     formDefaultsRef,
-    rereadFormDefaultsFromStorage,
+    restoreFormDefaults,
     isFormDefaultsFetching,
     isFormDefaultsFetchingErred,
   } = useFormDefaults({
@@ -756,6 +821,10 @@ export const useForm = <
   const removeFormField = useCallback<HoneyFormRemoveFormField<Form>>(fieldName => {
     // Clearing the default field value
     delete formDefaultsRef.current[fieldName];
+
+    if (resolveFormFields()[fieldName]?.isDirty) {
+      isDirtyFieldRemovedRef.current = true;
+    }
 
     setFormFields(formFields => {
       const nextFormFields = { ...formFields };
@@ -897,8 +966,15 @@ export const useForm = <
     [validateForm],
   );
 
-  const getInitialFormFieldsState = () =>
-    initialFormFieldsStateResolver({
+  /**
+   * The resolver the form was last started with. That of a child form holds the value its parent
+   * field had then, which is what the child form is reset to: the field's value changes since, with
+   * the values typed into the child forms, as when one of them is removed.
+   */
+  const initialFormFieldsStateResolverRef = useRef(initialFormFieldsStateResolver);
+
+  const getInitialFormFieldsState = (resolver = initialFormFieldsStateResolver) =>
+    resolver({
       formFieldsRef,
       formDefaultsRef,
       setFieldValue,
@@ -911,8 +987,11 @@ export const useForm = <
       formContext: formContextRef.current,
     });
 
-  const resetForm = useCallback<HoneyFormReset<Form>>(newFormDefaults => {
-    isFormDirtyRef.current = false;
+  /**
+   * Starts the form again from its defaults, telling nothing to the form it is nested in.
+   */
+  const restartForm = () => {
+    clearUnheldChanges();
     isFormValidRef.current = false;
     isFormSubmittedRef.current = false;
 
@@ -923,6 +1002,14 @@ export const useForm = <
 
     formFieldsValidationControllerRef.current = {};
 
+    const nextFormFields = getInitialFormFieldsState(initialFormFieldsStateResolverRef.current);
+
+    // Set to the ref at once, so the parent field is validated with the reset values
+    formFieldsRef.current = nextFormFields;
+    setFormFields(nextFormFields);
+  };
+
+  const resetForm = useCallback<HoneyFormReset<Form>>(newFormDefaults => {
     if (newFormDefaults) {
       formDefaultsRef.current = {
         ...formDefaultsRef.current,
@@ -930,15 +1017,10 @@ export const useForm = <
       };
     }
 
-    const nextFormFields = getInitialFormFieldsState();
-
-    // Set to the ref at once, so the parent field is validated with the reset values
-    formFieldsRef.current = nextFormFields;
-    setFormFields(nextFormFields);
+    restartForm();
 
     if (parentField) {
-      // Reset as a field's `resetValue` is, without marking the parent form dirty
-      parentField.__meta__.markFormChanged({ dirty: false });
+      markParentFormChanged();
       parentField.validate();
     }
 
@@ -995,12 +1077,13 @@ export const useForm = <
           if (serverErrors && Object.keys(serverErrors).length) {
             setFormServerErrors(serverErrors);
           } else {
-            isFormDirtyRef.current = false;
             isFormSubmittedRef.current = true;
 
             if (resetAfterSubmit) {
               return resetForm();
             } else {
+              acceptFormChanges();
+
               if (formName && storage === 'ls') {
                 removeFormFromLs(formName);
               }
@@ -1023,6 +1106,24 @@ export const useForm = <
   //
   formFieldsRef.current = formFields;
 
+  const parentFieldMeta = parentField?.__meta__;
+  /**
+   * The metadata of the parent field the form was last started from. A reset of the parent form
+   * replaces its fields, metadata included, so a child form left mounted through it is started again
+   * from the new field, as one mounted then is - in the same render, so the values it held before are
+   * never shown beside the parent form's reset ones.
+   */
+  const [startedParentFieldMeta, setStartedParentFieldMeta] = useState(parentFieldMeta);
+
+  if (parentFieldMeta !== startedParentFieldMeta) {
+    setStartedParentFieldMeta(parentFieldMeta);
+
+    initialFormFieldsStateResolverRef.current = initialFormFieldsStateResolver;
+    // The defaults hold the values of the previous start by now
+    restoreFormDefaults();
+    restartForm();
+  }
+
   const isFollowingHistory = storage === 'qs' && readDefaultsFromStorage;
 
   /**
@@ -1030,7 +1131,7 @@ export const useForm = <
    * from its query string over the defaults the form was given, as on creating the form.
    */
   const checkIsFormBehindHistoryEntry = () => {
-    rereadFormDefaultsFromStorage();
+    restoreFormDefaults();
 
     const serializeFormFields = (formFields: HoneyFormFields<Form, FormContext>) =>
       createHoneyFormSearchParams(
@@ -1112,16 +1213,19 @@ export const useForm = <
       (field: HoneyFormField<Form, keyof Form>) => field.isValidating,
     );
 
-  const formValues = useMemo(() => getFormValues(formFields), [formFields]);
+  // The fields are read from the ref. The functions a child form's fields are created with on each
+  // restart belong to the render it happens in, so any of them seeing `formFields` would keep those
+  // of every restart before it in memory
+  const formValues = useMemo(() => getFormValues(formFieldsRef.current), [formFields]);
   formValuesRef.current = formValues;
 
   const formSubmitValues = useMemo(
-    () => getFormSubmitValues(parentField, formContext, formFields),
+    () => getFormSubmitValues(parentField, formContext, formFieldsRef.current),
     [formContext, formFields],
   );
   formSubmitValuesRef.current = formSubmitValues;
 
-  const formErrors = useMemo(() => getFormErrors(formFields), [formFields]);
+  const formErrors = useMemo(() => getFormErrors(formFieldsRef.current), [formFields]);
   formErrorsRef.current = formErrors;
 
   return {
@@ -1154,7 +1258,7 @@ export const useForm = <
       return totalFormSubmissionsRef.current;
     },
     get isFormDirty() {
-      return isFormDirtyRef.current;
+      return checkIsFormDirty();
     },
     get isFormValidating() {
       return formState.isValidating;

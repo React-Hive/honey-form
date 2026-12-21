@@ -527,6 +527,93 @@ export const createFormField = <
 };
 
 /**
+ * Determines whether a value differs from the one the field started from.
+ *
+ * The normalized values are compared regardless of validation, so an invalid or not yet validated
+ * value that equals the initial one does not make the field dirty. Objects, arrays and files are
+ * compared by reference.
+ *
+ * @param formField - The form field the value is for.
+ * @param fieldValue - The value to compare with the initial one.
+ *
+ * @returns `true` if the value differs from the initial one, otherwise `false`.
+ */
+const checkIsFieldDirty = <
+  Form extends HoneyFormBaseForm,
+  FieldName extends keyof Form,
+  FormContext,
+>(
+  { config, initialNormalizedValue }: HoneyFormField<Form, FieldName, FormContext>,
+  fieldValue: Form[FieldName] | undefined,
+): boolean => {
+  const value: unknown = normalizeFieldValue(config.type, fieldValue);
+  const initialValue: unknown = initialNormalizedValue;
+
+  if (Object.is(value, initialValue)) {
+    return false;
+  }
+
+  if (isInteractiveField(config)) {
+    // A cleared input holds an empty string, whatever the empty value it started from. `null` and
+    // `undefined` still differ: "none" picked in a choice is not the choice left alone
+    if (value === '') {
+      return !isNil(initialValue);
+    }
+
+    if (initialValue === '') {
+      return !isNil(value);
+    }
+  }
+
+  if (config.type === 'checkbox') {
+    // A checkbox without a value is shown as not checked
+    return Boolean(value) !== Boolean(initialValue);
+  }
+
+  return true;
+};
+
+/**
+ * Gets the next state of a field whose current value is taken as the one its later changes are
+ * compared with.
+ *
+ * @param formField - The current state of the form field.
+ *
+ * @returns The next state of the form field, no longer dirty, or the same one if it is not dirty.
+ */
+export const getNextAcceptedField = <
+  Form extends HoneyFormBaseForm,
+  FieldName extends keyof Form,
+  FormContext,
+>(
+  formField: HoneyFormField<Form, FieldName, FormContext>,
+): HoneyFormField<Form, FieldName, FormContext> =>
+  formField.isDirty
+    ? {
+        ...formField,
+        initialNormalizedValue: normalizeFieldValue(formField.config.type, formField.rawValue),
+        isDirty: false,
+      }
+    : formField;
+
+/**
+ * Takes the values a change made without marking the form dirty as the ones later changes are
+ * compared with. A field that was dirty before it is still compared with the value it started from.
+ *
+ * @param prevFormFields - The form fields before the change.
+ * @param nextFormFields - The form fields after the change.
+ *
+ * @returns The next state of form fields.
+ */
+export const getNextAcceptedFields = <Form extends HoneyFormBaseForm, FormContext>(
+  prevFormFields: HoneyFormFields<Form, FormContext>,
+  nextFormFields: HoneyFormFields<Form, FormContext>,
+): HoneyFormFields<Form, FormContext> =>
+  mapFormFields(nextFormFields, (fieldName, formField) =>
+    prevFormFields[fieldName].isDirty ? formField : getNextAcceptedField(formField),
+  );
+
+/**
  * Returns the updated state of a form field with all errors cleared.
  *
  * This function processes the form field to reset its error-related properties,
@@ -652,6 +739,7 @@ export const getNextResetField = <
     displayValue: nextFieldValue,
     rawValue: nextFieldValue,
     normalizedValue: nextFieldValue,
+    isDirty: checkIsFieldDirty(formField, nextFieldValue),
   };
 };
 
@@ -1521,6 +1609,7 @@ export const getNextFormFieldState = <
     passiveProps,
     rawValue: fieldValue,
     displayValue: formattedValue,
+    isDirty: checkIsFieldDirty(formField, fieldValue),
   };
 };
 
@@ -1548,6 +1637,10 @@ interface NextFieldsStateOptions<
    * Flag indicating whether to validate the form fields.
    */
   validate: boolean;
+  /**
+   * Flag indicating whether the change may mark the form fields as dirty.
+   */
+  dirty: boolean;
   /**
    * Flag indicating whether to format the form fields.
    */
@@ -1603,6 +1696,7 @@ export const getNextFieldsState = <
     formFieldsValidationControllerRef,
     parentField,
     validate,
+    dirty,
     format,
     finishFieldAsyncValidation,
     reset = false,
@@ -1679,14 +1773,9 @@ export const getNextFieldsState = <
     },
   });
 
-  // Compare the normalized values regardless of validation, so an invalid or not yet validated value
-  // that equals the initial one does not mark the field as dirty
-  nextFormFields[fieldName] = {
-    ...nextFormFields[fieldName],
-    isDirty:
-      nextFormFields[fieldName].initialNormalizedValue !==
-      normalizeFieldValue(nextFormField.config.type, filteredValue),
-  };
+  if (!dirty) {
+    nextFormFields = getNextAcceptedFields(executionContext.formFields, nextFormFields);
+  }
 
   const formValues = getFormValues(nextFormFields);
 

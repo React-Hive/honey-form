@@ -70,6 +70,7 @@ describe('Form submission', () => {
           name: {
             type: 'string',
             required: true,
+            defaultValue: 'Apple',
           },
         },
         onSubmit,

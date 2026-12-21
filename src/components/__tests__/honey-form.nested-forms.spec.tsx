@@ -6,6 +6,7 @@ import type {
   HoneyFormApi,
   HoneyFormFields,
   HoneyFormFieldsConfig,
+  HoneyFormOptions,
   HoneyFormParentField,
   Nullable,
 } from '../../types';
@@ -727,6 +728,8 @@ describe('Component [HoneyForm]: Nested forms state', () => {
     },
   };
 
+  const getInputValue = (input: HTMLElement) => (input as HTMLInputElement).value;
+
   // Lets a render deferred to a timeout happen before the renders are counted
   const flushDeferredRenders = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
 
@@ -767,6 +770,7 @@ describe('Component [HoneyForm]: Nested forms state', () => {
           return (
             <input
               data-testid={`item[${formIndex}].name`}
+              data-dirty={childFormApi.isFormDirty}
               {...childFormApi.formFields.name.props}
             />
           );
@@ -775,11 +779,32 @@ describe('Component [HoneyForm]: Nested forms state', () => {
     );
   };
 
-  const renderSubmittedItemsForm = async (onRender = () => {}) => {
-    const result = render(
-      <HoneyForm fields={fields} onSubmit={vitest.fn()}>
-        {({ formFields, isFormDirty, isFormValid, isFormSubmitted }) => {
+  const twoItemsFields: HoneyFormFieldsConfig<ItemsForm> = {
+    items: {
+      type: 'nestedForms',
+      defaultValue: [
+        {
+          id: '1',
+          name: 'Apple',
+        },
+        {
+          id: '2',
+          name: 'Banana',
+        },
+      ],
+    },
+  };
+
+  let itemsFormApi: Nullable<HoneyFormApi<ItemsForm>> = null;
+
+  const renderItemsForm = (onRender = () => {}, options?: HoneyFormOptions<ItemsForm>) =>
+    render(
+      <HoneyForm fields={fields} onSubmit={vitest.fn()} {...options}>
+        {formApi => {
+          itemsFormApi = formApi;
           onRender();
+
+          const { formFields, isFormDirty, isFormValid, isFormSubmitted } = formApi;
 
           return (
             <>
@@ -802,6 +827,9 @@ describe('Component [HoneyForm]: Nested forms state', () => {
         }}
       </HoneyForm>,
     );
+
+  const renderSubmittedItemsForm = async (onRender?: () => void) => {
+    const result = renderItemsForm(onRender);
 
     fireEvent.click(result.getByTestId('save'));
 
@@ -965,7 +993,7 @@ describe('Component [HoneyForm]: Nested forms state', () => {
     expect((getByTestId('save') as HTMLButtonElement).disabled).toBeFalsy();
   });
 
-  it('should mark every form up to the root as dirty when a deeply nested form field changes', () => {
+  it('should mark every form up to the root as dirty when a deeply nested form field changes', async () => {
     type TagForm = {
       name: string;
     };
@@ -1047,9 +1075,11 @@ describe('Component [HoneyForm]: Nested forms state', () => {
       },
     };
 
+    const onSubmit = vitest.fn();
+
     const { getByTestId } = render(
-      <HoneyForm fields={groupsFields} onSubmit={vitest.fn()}>
-        {({ formFields, isFormDirty }) => (
+      <HoneyForm fields={groupsFields} onSubmit={onSubmit}>
+        {({ formFields, isFormDirty, resetForm }) => (
           <>
             {formFields.groups.displayValue.map((groupForm, groupFormIndex) => (
               <GroupLineForm key={groupForm.id} formIndex={groupFormIndex} />
@@ -1057,6 +1087,10 @@ describe('Component [HoneyForm]: Nested forms state', () => {
 
             <button type="submit" disabled={!isFormDirty} data-testid="save">
               Save
+            </button>
+
+            <button type="button" onClick={() => resetForm()} data-testid="reset">
+              Reset
             </button>
           </>
         )}
@@ -1070,6 +1104,38 @@ describe('Component [HoneyForm]: Nested forms state', () => {
 
     expect(getByTestId('group[0]').dataset.dirty).toBe('true');
     expect((getByTestId('save') as HTMLButtonElement).disabled).toBeFalsy();
+
+    fireEvent.change(getByTestId('tag[0].name'), { target: { value: 'Fruit' } });
+
+    expect(getByTestId('group[0]').dataset.dirty).toBe('false');
+    expect((getByTestId('save') as HTMLButtonElement).disabled).toBeTruthy();
+
+    // Submitted, the values are compared with the submitted ones in every form down to the last
+    fireEvent.change(getByTestId('tag[0].name'), { target: { value: 'Vegetable' } });
+    fireEvent.click(getByTestId('save'));
+
+    await waitFor(() => expect((getByTestId('save') as HTMLButtonElement).disabled).toBeTruthy());
+    expect(getByTestId('group[0]').dataset.dirty).toBe('false');
+
+    fireEvent.change(getByTestId('tag[0].name'), { target: { value: 'Fruit' } });
+
+    expect(getByTestId('group[0]').dataset.dirty).toBe('true');
+    expect((getByTestId('save') as HTMLButtonElement).disabled).toBeFalsy();
+
+    // Reset, every form down to the last starts again and is submitted with what is typed after it
+    fireEvent.change(getByTestId('tag[0].name'), { target: { value: 'Nut' } });
+    fireEvent.click(getByTestId('reset'));
+
+    expect(getInputValue(getByTestId('tag[0].name'))).toBe('Fruit');
+    expect(getByTestId('group[0]').dataset.dirty).toBe('false');
+
+    fireEvent.change(getByTestId('tag[0].name'), { target: { value: 'Seed' } });
+    fireEvent.click(getByTestId('save'));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1][0]).toStrictEqual({
+      groups: [{ id: '1', tags: [{ name: 'Seed' }] }],
+    });
   });
 
   it('should not mark the parent and child forms as dirty when the parent field value is set without marking dirty', () => {
@@ -1109,7 +1175,7 @@ describe('Component [HoneyForm]: Nested forms state', () => {
       ),
     );
 
-    expect((getByTestId('item[0].name') as HTMLInputElement).value).toBe('Orange');
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Orange');
     expect(getByTestId('item[0].name').dataset.dirty).toBe('false');
     expect((getByTestId('save') as HTMLButtonElement).disabled).toBeTruthy();
   });
@@ -1195,13 +1261,202 @@ describe('Component [HoneyForm]: Nested forms state', () => {
     act(() => itemFormApi?.resetForm());
     await flushDeferredRenders();
 
-    expect((getByTestId('item[0].name') as HTMLInputElement).value).toBe('Apple');
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Apple');
     expect(getByTestId('state').dataset).toMatchObject({
       dirty: 'false',
       valid: 'false',
       submitted: 'false',
     });
     expect(totalParentFormRenders).toBe(totalSubmittedFormRenders + 1);
+  });
+
+  it('should not leave the parent form dirty once a child form field is back to its initial value', async () => {
+    let totalParentFormRenders = 0;
+
+    const { getByTestId } = renderItemsForm(() => {
+      totalParentFormRenders += 1;
+    });
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Apples' } });
+    await flushDeferredRenders();
+
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+    expect(getByTestId('item[0].name').dataset.dirty).toBe('true');
+    expect(totalParentFormRenders).toBe(2);
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Apple' } });
+    await flushDeferredRenders();
+
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+    expect(getByTestId('item[0].name').dataset.dirty).toBe('false');
+    expect(totalParentFormRenders).toBe(3);
+  });
+
+  it('should keep the parent form dirty until every child form is back to its initial values', () => {
+    const { getByTestId } = renderItemsForm(undefined, { fields: twoItemsFields });
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    fireEvent.change(getByTestId('item[1].name'), { target: { value: 'Pear' } });
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Apple' } });
+
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+
+    fireEvent.change(getByTestId('item[1].name'), { target: { value: 'Banana' } });
+
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+  });
+
+  it('should compare the child forms with the submitted values once the parent form is submitted', async () => {
+    const { getByTestId } = renderItemsForm();
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    fireEvent.click(getByTestId('save'));
+
+    await waitFor(() => expect(getByTestId('state').dataset.submitted).toBe('true'));
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+    expect(getByTestId('item[0].name').dataset.dirty).toBe('false');
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Apple' } });
+
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+    expect(getByTestId('item[0].name').dataset.dirty).toBe('true');
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+  });
+
+  it('should not leave the parent form dirty once its only changed child form is reset', () => {
+    const { getByTestId } = renderItemsForm();
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+
+    act(() => itemFormApi?.resetForm());
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+  });
+
+  it('should keep the parent form dirty when a changed child form is unmounted', () => {
+    type ToggledItemsFormProps = {
+      isShown: boolean;
+    };
+
+    const ToggledItemsForm = ({ isShown }: ToggledItemsFormProps) => (
+      <HoneyForm fields={fields} onSubmit={vitest.fn()}>
+        {({ formFields, isFormDirty }) => (
+          <>
+            {isShown &&
+              formFields.items.displayValue.map((itemForm, itemFormIndex) => (
+                <ItemLineForm key={itemForm.id} formIndex={itemFormIndex} />
+              ))}
+
+            <output data-testid="state" data-dirty={isFormDirty} />
+          </>
+        )}
+      </HoneyForm>
+    );
+
+    const { getByTestId, rerender } = render(<ToggledItemsForm isShown />);
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    rerender(<ToggledItemsForm isShown={false} />);
+
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+  });
+
+  it('should reset the child forms left mounted with the parent form, and submit what they hold after it', async () => {
+    const onSubmit = vitest.fn();
+
+    let totalParentFormRenders = 0;
+
+    const { getByTestId } = renderItemsForm(() => {
+      totalParentFormRenders += 1;
+    });
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    await flushDeferredRenders();
+
+    const totalChangedFormRenders = totalParentFormRenders;
+
+    act(() => itemsFormApi?.resetForm());
+    await flushDeferredRenders();
+
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Apple');
+    expect(getByTestId('item[0].name').dataset.dirty).toBe('false');
+    expect(getByTestId('state').dataset.dirty).toBe('false');
+    expect(totalParentFormRenders).toBe(totalChangedFormRenders + 1);
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Pear' } });
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+
+    await act(async () => itemsFormApi?.submitForm(onSubmit));
+
+    expect(onSubmit.mock.calls[0][0]).toStrictEqual({ items: [{ id: '1', name: 'Pear' }] });
+  });
+
+  it('should start the child forms left mounted again from the new defaults of the parent form', () => {
+    const { getByTestId } = renderItemsForm();
+
+    act(() => itemsFormApi?.resetForm({ items: [{ id: '1', name: 'Pear' }] }));
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Pear');
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    act(() => itemFormApi?.resetForm());
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Pear');
+
+    // A value left out is not filled in with the one the child form was mounted with
+    act(() => itemsFormApi?.resetForm({ items: [{ id: '1', name: undefined }] }));
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('');
+  });
+
+  it('should submit the child forms in their order once a reset brings a removed one back', async () => {
+    const onSubmit = vitest.fn();
+
+    const { getByTestId } = renderItemsForm(undefined, { fields: twoItemsFields });
+
+    act(() => itemsFormApi?.formFields.items.removeValue(0));
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Banana');
+
+    act(() => itemsFormApi?.resetForm());
+    expect(getInputValue(getByTestId('item[0].name'))).toBe('Apple');
+    expect(getInputValue(getByTestId('item[1].name'))).toBe('Banana');
+
+    fireEvent.change(getByTestId('item[1].name'), { target: { value: 'Pear' } });
+    await act(async () => itemsFormApi?.submitForm(onSubmit));
+
+    expect(onSubmit.mock.calls[0][0]).toStrictEqual({
+      items: [
+        { id: '1', name: 'Apple' },
+        { id: '2', name: 'Pear' },
+      ],
+    });
+  });
+
+  it('should submit the child forms again after the parent form is reset by its submission', async () => {
+    const onSubmit = vitest.fn();
+
+    const { getByTestId } = renderItemsForm(undefined, { onSubmit, resetAfterSubmit: true });
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    fireEvent.click(getByTestId('save'));
+
+    await waitFor(() => expect(getInputValue(getByTestId('item[0].name'))).toBe('Apple'));
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Pear' } });
+    fireEvent.click(getByTestId('save'));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1][0]).toStrictEqual({ items: [{ id: '1', name: 'Pear' }] });
+  });
+
+  it('should not leave the parent form dirty once changed child form values are set back without marking dirty', () => {
+    const { getByTestId } = renderItemsForm();
+
+    fireEvent.change(getByTestId('item[0].name'), { target: { value: 'Orange' } });
+    expect(getByTestId('state').dataset.dirty).toBe('true');
+
+    act(() => itemFormApi?.setFormValues({ name: 'Apple' }, { dirty: false }));
+    expect(getByTestId('state').dataset.dirty).toBe('false');
   });
 
   it('should validate the parent field with the reset values of a child form', () => {

@@ -134,6 +134,8 @@ export const useChildHoneyForm = <
 
   const { formId, formFieldsRef, submitForm, setFormValues, validateForm } = childFormApi;
 
+  // Registered again with the field a reset of the parent form replaces the previous one with. Every
+  // child form left mounted does so in the same commit, so they stay registered in their order
   useEffect(() => {
     if (parentField) {
       registerChildForm(parentField, {
@@ -150,7 +152,7 @@ export const useChildHoneyForm = <
         unregisterChildForm(parentField, formId);
       }
     };
-  }, []);
+  }, [parentField?.__meta__]);
 
   return childFormApi;
 };

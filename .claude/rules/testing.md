@@ -121,6 +121,7 @@ Nested forms in tests: render children by mapping `formFields.items.displayValue
 | `validators.ts` | `predefined-validators`, `required-field-validator`, `validation`, `field-types` |
 | Async validation / abort | `promise-field-validators` |
 | Submit, server errors, reset | `form-submission`, `errors`, `reset-form` |
+| What makes a form or a field dirty (`checkIsFieldDirty`, `checkIsFormDirty`) | `form-dirty`, and the nested forms spec for child forms |
 | Defaults, `values` sync | `form-defaults`, `general` |
 | Storage (`qs`/`ls`), unsubmitted form restore, `serializer`/`deserializer` | `form-storage` |
 | Nested forms | `components/__tests__/honey-form.nested-forms.spec.tsx` (and the orphan file below) |

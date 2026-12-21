@@ -205,7 +205,9 @@ export type HoneyFormFieldFinishAsyncValidation<
 interface HoneyFormFieldSetValueOptions {
   /**
    * Specifies whether setting a new value should mark the form as "dirty", indicating that
-   * the user has modified the form.
+   * the user has modified the form, which it does where the value differs from the initial one.
+   * If `false`, the value set to a field not changed yet becomes the one its later changes are
+   * compared with.
    *
    * @default true
    */

@@ -34,7 +34,7 @@ parent so the same code serves root and child forms. Key pieces:
   reducer that renders the form for a change neither holds: a child form's change flipping this form's dirty,
   valid or submitted flag (section 7).
 - **Refs mirroring state:** `formFieldsRef`, `formValuesRef`, `formSubmitValuesRef`, `formErrorsRef`,
-  `isFormDirtyRef`, `isFormValidRef`, `isFormSubmittedRef`, `totalFormSubmissionsRef`,
+  `dirtyChildFormsRef`, `isDirtyFieldRemovedRef`, `isFormValidRef`, `isFormSubmittedRef`, `totalFormSubmissionsRef`,
   `formFieldsValidationControllerRef` (per-field `AbortController`), debounce timer refs.
 - **Invariant:** every mutation does `formFieldsRef.current = next; setFormFields(next);`. Callbacks created
   with empty `useCallback` deps read the ref, so they stay stable and still see fresh data.
@@ -46,8 +46,9 @@ parent so the same code serves root and child forms. Key pieces:
   Child forms additionally prefer the value found in the parent field at `formIndex`.
 - **`resetForm(newDefaults?)`** merges new defaults into `formDefaultsRef`, aborts in-flight validators, and
   re-runs the resolver, setting the result to `formFieldsRef` at once so a child form's parent field is validated
-  with the reset values. A child form's reset also calls `markFormChanged({ dirty: false })` on the parent. It
-  also removes the localStorage entry when `storage === 'ls'`.
+  with the reset values. A child form's reset also calls `markFormChanged` on the parent, clean by then. It
+  also removes the localStorage entry when `storage === 'ls'`. The resolver is that of the last start
+  (`initialFormFieldsStateResolverRef`): the first render's, or a child form's from its parent's last reset.
 
 Two internal wrappers sit around every change:
 
@@ -88,9 +89,9 @@ Type guards live in `helpers.ts`: `isInteractiveField`, `isPassiveField`, `isObj
 | `rawValue` | Value after `trimStart` and `filter`, before `formatter`. | `getNextFormFieldState` |
 | `displayValue` | `rawValue` after `formatter`. Bound to `props.value`. `formValues` is a map of these. | `getNextFormFieldState` |
 | `normalizedValue` | Type-normalized value (`number` -> JS number, commas stripped). Present only when validation passed; `undefined` when `errors.length > 0` or when validation was skipped via `getNextErrorsFreeField`. | `getNextValidatedField`, `getNextErredField` |
-| `initialNormalizedValue` | Snapshot at creation, used for `isDirty`. | `createFormField` |
+| `initialNormalizedValue` | The value `isDirty` compares with: a snapshot at creation, moved by a successful submission and by a `dirty: false` set of a field that is not dirty. | `createFormField`, `resetValue` with a new default, `getNextAcceptedField` |
 | `errors` | `HoneyFormFieldError[]`, `type` in `required`, `invalid`, `min`, `max`, `minMax`, `server`. | validators, `addErrors`, `setFormErrors` |
-| `isDirty` | `initialNormalizedValue !== normalize(filteredValue)` after a change, independent of validation state. | `getNextFieldsState` |
+| `isDirty` | Whether `normalize(rawValue)` differs from `initialNormalizedValue`, independent of validation state (`checkIsFieldDirty`). An empty string equals no value in an interactive field, and `false` equals no value in a checkbox; the rest is compared by reference. | `getNextFormFieldState`, `getNextResetField` |
 | `isValidating` | True while a Promise validator is pending. | `getNextAsyncValidatingField` / `getNextAsyncValidatedField` |
 | `__meta__` | `{ formFieldsRef, validationScheduled, markFormChanged, childForms }`. Mutable on purpose; `markFormChanged` is the owning form's, for its child forms to call. | `createFormField`, `scheduleFieldValidation`, child-form registry |
 
@@ -127,24 +128,24 @@ calls `getNextFieldsState` in `field.ts`, which does, in order:
    value. Else if `validate`: `executeFieldValidator` (section 5). Else `getNextErrorsFreeField`. `validate` is forced
    true when the field already has errors, and forced false when `config.mode === 'submit'` or on reset.
 4. `getNextFormFieldState` - apply `formatter` (when `format` is true), refresh `props.value` /
-   `passiveProps.checked`, set `rawValue` and `displayValue`.
-5. Recompute `isDirty` as `initialNormalizedValue !== normalizeFieldValue(type, filteredValue)`, independent of
-   validation, so an invalid or not-yet-validated value that equals the initial one is not dirty.
+   `passiveProps.checked`, set `rawValue`, `displayValue` and `isDirty`. The fields step 2 reset have theirs from
+   `getNextResetField`.
+5. With `dirty: false`, `getNextAcceptedFields` moves the `initialNormalizedValue` of the fields that were not dirty
+   before the change.
 6. `processSkippableFields` - clear errors on any field whose `skip(ctx)` returns true.
 7. `processScheduledFieldsValidation` - re-validate fields flagged through `scheduleValidation` (used by the
    date-range validators to keep "from" and "to" consistent), then clear the flag.
 
-Before the pipeline, `setFieldValue` clears `isFormValid`/`isFormSubmitted`, sets `isFormDirty` when `dirty`, and
-for a child form calls `parentField.__meta__.markFormChanged({ dirty })`. After it, `setFieldValue` propagates
+Before the pipeline, `setFieldValue` clears `isFormValid`/`isFormSubmitted`. After it, `setFieldValue` propagates
 array values into mounted child forms (`childForm.setFormValues(value[i], { validate, dirty })`, asserting
-lengths match). A child form then, once `formFieldsRef` holds the new fields, re-validates the parent field
-synchronously when the field's error state changed or `alwaysValidateParentField` is set, so the parent renders in
+lengths match). A child form then, once `formFieldsRef` holds the new fields, calls
+`parentField.__meta__.markFormChanged` (section 7) and re-validates the parent field synchronously when the field's error state changed or `alwaysValidateParentField` is set, so the parent renders in
 the same pass.
 
 `setFormValues(partial, options)` runs the same steps per field but inline in `use-form.ts` (filter,
 `resetDependentFields` unless `skipResetDependentFields`, `executeFieldValidator` unless `validate: false`,
-`getNextFormFieldState`, then one `processSkippableFields`). Options: `validate`, `updateDirtyValues`
-(false leaves dirty fields alone), `dirty`, `clearAll` (reset everything first), `skipOnChange`,
+`getNextFormFieldState`, then `getNextAcceptedFields` with `dirty: false`, and one `processSkippableFields`). Options: `validate`, `updateDirtyValues`
+(false leaves the fields dirty before the call alone), `dirty`, `clearAll` (reset everything first), `skipOnChange`,
 `skipResetDependentFields`. It does not run scheduled validations.
 
 ## 5. Validation
@@ -186,8 +187,10 @@ last run and is cleared by any subsequent `setFieldValue`, including one in a ch
 Asserts a handler or `onSubmit` exists, sets `isValidating`, runs `validateForm()`, and if valid sets
 `isSubmitting`, computes submit values, and awaits `handler(values, { formContext, setFormServerErrors })`.
 A returned `HoneyFormServerErrors` map (field -> messages) is converted to `type: 'server'` errors via
-`setFormErrors`. Otherwise the form is marked submitted and clean, `resetAfterSubmit` is honored, and the
-localStorage entry is removed. `totalFormSubmissions` increments on every valid submission attempt.
+`setFormErrors`. Otherwise the form is marked submitted, `resetAfterSubmit` is honored or `acceptFormChanges` takes
+the current values, those of the dirty child forms included, as the ones later changes are compared with, and the
+localStorage entry is removed. The values are those held as the handler ends, so a field the handler sets itself
+leaves the form clean. A handler that catches its own error and returns nothing reads as a successful submission. `totalFormSubmissions` increments on every valid submission attempt.
 `isFormSubmitAllowed` is false while defaults are fetching, any field is async-validating, or the form is
 validating/submitting.
 
@@ -215,6 +218,11 @@ skipResetDependentFields: true })` whenever the reference changes. Callers must 
   from `parentField.displayValue[formIndex]`, then `registerChildForm(parentField, { formId, formFieldsRef,
   submitForm, validateForm, setFormValues })` pushes into `parentField.__meta__.childForms`. Unmount
   unregisters by `formId` (from React `useId`).
+- A parent's reset replaces its fields, `__meta__` and its empty registry included. A child form left mounted sees
+  another `parentField.__meta__` in its next render and, in that render, starts again from the new field's
+  `displayValue[formIndex]` over the defaults it was given (`restartForm`), telling the parent nothing. Its effect
+  then registers it with the new field. All the children do so in one commit, which keeps `childForms` in their
+  order; carrying the old registry over would not, as a removed row a reset brings back would be registered last.
 - `parentField.getChildFormsValues()` reads live values from every registered child (recursively for nested
   `nestedForms`); before any child mounts it returns `displayValue`. `validateField` and
   `getFormSubmitValues` on the parent use this, so parent-level `validator`s see current child data.
@@ -223,12 +231,17 @@ skipResetDependentFields: true })` whenever the reference changes. Callers must 
 - `parentField.setValue(array)` propagates into mounted children, passing its `dirty`, and asserts
   `array.length === childForms.length`. `setFormValues` on the parent does not reach mounted children (checked at
   8.18.0).
-- A child form's change is a change of every form above it. `markFormChanged({ dirty })` clears the form's
-  `isFormValid`/`isFormSubmitted`, marks it dirty when `dirty`, calls `rerenderForm` only when one of those flags
-  flips, and passes the change up. A child calls it from `setFieldValue` (always), from `setFormValues` only with
-  `dirty: true` (its defaults and `values` sync pass `dirty: false`), and from `resetForm` with `dirty: false`, as a
-  field's `resetValue` is. It runs within the child's update, so every form renders once per change; the render
+- A child form's change is a change of every form above it. `markFormChanged({ childFormId, isChildFormDirty,
+  acceptChildFormChanges, keepFormStates })` clears the form's `isFormValid`/`isFormSubmitted` unless
+  `keepFormStates`, keeps the child in `dirtyChildFormsRef` while it is dirty, calls `rerenderForm` only when one of
+  the form's flags flips, and passes the change up. A child calls it from `setFieldValue`, `resetForm` and
+  `setFormValues`, there with `keepFormStates` for `dirty: false` (its defaults and `values` sync). It runs within
+  the child's update, once its `formFieldsRef` holds the change, so every form renders once per change; the render
   counts are pinned in `components/__tests__/honey-form.nested-forms.spec.tsx`.
+- `isFormDirty` is `checkIsFormDirty()`: a dirty field, a dirty child form, or a dirty field removed since
+  (`isDirtyFieldRemovedRef`). A parent keeps its dirty children itself rather than reading
+  `__meta__.childForms`, which a child form leaves on unmounting: one unmounted while dirty stays there until the
+  parent is submitted or reset, so the parent errs towards dirty. Submitting the parent calls `acceptChildFormChanges` of each, down to the last.
 - Child forms omit `name`, `storage`, `readDefaultsFromStorage`, and gain `alwaysValidateParentField`.
 - `ChildHoneyFormForm` renders `<div role="form" data-testid="child-honey-form">`, not a `<form>`, so it can
   nest inside the parent `<form>`.
@@ -257,7 +270,7 @@ multi-level `onSubmit(formsData, { formContext })` only when every form validate
   Forward. `init.ts` counts history moves with a `popstate` listener added on importing the package
   (`readHistoryMoveCount()`), so before a router's. In the first render after a move, whichever component's it
   is, `use-form.ts` sees the count moved (`checkedHistoryMoveCount`, render-phase state) and runs
-  `checkIsFormBehindHistoryEntry()`: `rereadFormDefaultsFromStorage()` (`use-form-defaults.ts`) puts the
+  `checkIsFormBehindHistoryEntry()`: `restoreFormDefaults()` (`use-form-defaults.ts`) puts the
   entry's stored values over the defaults the form was given (`givenFormDefaultsRef` - the object, or what the
   function resolved to), and where they serialize differently from the form's, `resetForm()` applies them in
   that render - no `onChange`, nothing written back. A listener of the form's own only renders it

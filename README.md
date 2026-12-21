@@ -263,12 +263,12 @@ Every entry in `formFields` has the following properties:
 4. `displayValue` - The value after `formatter`. This is what `props.value` shows and what `formValues` contains.
 5. `normalizedValue` - The type-normalized value (`number` fields become numbers). It is `undefined` while the field has errors. This is what `formSubmitValues` and `onSubmit` receive for interactive fields.
 6. `errors` - An array of `{ type, message }` objects. Types: `required`, `invalid`, `min`, `max`, `minMax`, `server`.
-7. `isDirty` - Whether the value differs from the initial value.
+7. `isDirty` - Whether the value differs from the initial value, or, once the form is submitted, from the submitted one. An input cleared back to empty equals one that started without a value. Objects, arrays and files are compared by reference. Changes made in child forms are told by `isFormDirty`, not by the `isDirty` of their `nestedForms` field.
 8. `isValidating` - Whether a Promise-based validator is currently running.
 9. `props` - Props for interactive fields: `ref`, `name`, `value`, `onChange`, `onBlur` (for `mode: 'blur'` or `formatOnBlur`), `inputMode`, `type` (for `email`), `aria-required`, `aria-invalid`, `aria-busy`. Spread onto an `<input>` or `<textarea>`.
 10. `passiveProps` - Props for `checkbox`, `radio`, and `file` fields: `ref`, `name`, `type`, `onChange`, `checked` (checkbox), and ARIA attributes.
 11. `ref` - The ref attached through `props`/`passiveProps`.
-12. `setValue(value, { validate, dirty, format })` - Set the value programmatically. All options default to `true`.
+12. `setValue(value, { validate, dirty, format })` - Set the value programmatically. All options default to `true`. With `dirty: false`, the value set to a field not changed yet becomes the one its later changes are compared with.
 13. `pushValue(value)` - Append an item to a `nestedForms` field.
 14. `removeValue(index)` - Remove an item from a `nestedForms` field by index.
 15. `resetValue({ defaultValue }?)` - Reset the field to its default value and clear its errors. Pass `defaultValue` (a value or a lazy function) to replace the field's default first; later resets, `resetForm()`, and `formDefaultValues` then use the new default. Pass `undefined` explicitly to clear it. The reset does not run validation (same as `resetForm()`) and aborts an in-flight async validation of the field; the field is validated again on the next change or on form validation.
@@ -294,7 +294,7 @@ The `useHoneyForm` hook returns (and the `HoneyForm` render prop receives) an ob
 9. `isFormErred` - `true` when any field has an error.
 10. `isFormDefaultsFetching` - `true` while the async `defaults` resolver is running.
 11. `isFormDefaultsFetchingErred` - `true` when the async `defaults` resolver failed.
-12. `isFormDirty` - `true` after any field changed, including a field of a child form. Becomes `false` after a successful submission or a reset.
+12. `isFormDirty` - `true` while any value differs from its initial one, including a value of a child form. Becomes `false` once every value is back to its initial one, and after a successful submission or a reset. After a submission, the values are compared with the submitted ones, so changing a field back to what it was before is a change. A changed field removed from the form, or a changed child form unmounted, keeps it `true` until then.
 13. `isFormValidating` - `true` while `validateForm` or the validation step of `submitForm` is running.
 14. `isFormValid` - `true` when the last validation found no errors. Cleared when any field changes, including a field of a child form.
 15. `isFormSubmitting` - `true` while `onSubmit` is running.
@@ -309,7 +309,7 @@ The `useHoneyForm` hook returns (and the `HoneyForm` render prop receives) an ob
 24. `clearFormErrors()` - Clear the errors of all fields.
 25. `validateForm({ targetFields, excludeFields, shouldSetErrors })` - Validate the whole form (or a subset). Resolves to `true` when valid. Pass `shouldSetErrors: false` for a silent check that does not touch the displayed errors.
 26. `submitForm(handler?)` - Validate and submit. Uses `onSubmit` unless a handler is passed. Resolves after the handler completes.
-27. `resetForm(newDefaults?)` - Reset all fields to their defaults (optionally replacing some defaults first) and clear errors.
+27. `resetForm(newDefaults?)` - Reset all fields to their defaults (optionally replacing some defaults first) and clear errors, those of the child forms included.
 28. `restoreUnsubmittedForm()` - Load the values saved in `localStorage` into the form. Only available when `hasUnsubmittedForm` is `true`.
 
 ## Persisting Form State
@@ -438,7 +438,8 @@ const Order = () => (
 - `ChildHoneyForm` (or the `useChildHoneyForm` hook) accepts the same options as a root form except `name`, `storage`, and `readDefaultsFromStorage`, plus `parentField`, `formIndex`, and `alwaysValidateParentField`.
 - Submitting the parent validates every mounted child form first. Submit values contain the child forms' values as an array.
 - `parentField.setValue(array)` pushes values down into the mounted child forms. `setFormValues` on the parent does not reach them, so set a `nestedForms` field that has mounted child forms through its `setValue`.
-- A change in a child form is a change in every form above it, up to the root: it clears their `isFormValid` and `isFormSubmitted` and, unless made with `dirty: false`, marks them dirty. Resetting a child form clears them without marking them dirty, as a field's `resetValue` does. Values given to a child form with `setFormValues(values, { dirty: false })`, such as its defaults, leave them as they are. Each form is rendered once per change.
+- `resetForm()` on the parent, or `resetAfterSubmit`, starts every child form left mounted again from the parent's reset value at its `formIndex`, as if it was mounted then.
+- A change in a child form is a change in every form above it, up to the root: it clears their `isFormValid` and `isFormSubmitted`, and they are dirty for as long as the child form is. Resetting a child form is such a change too, one that leaves it clean. Values given to a child form with `setFormValues(values, { dirty: false })`, such as its defaults, leave `isFormValid` and `isFormSubmitted` as they are. Submitting a form takes the values of its child forms as submitted as well. Each form is rendered once per change.
 - `ChildHoneyForm` renders a `<div role="form">`, so it can live inside the parent `<form>`. The render prop receives `(childFormApi, parentFormApi)`.
 - A parent-level `validator` on the `nestedForms` field receives the current child values, for example to require at least one item.
 

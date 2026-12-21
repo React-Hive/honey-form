@@ -81,9 +81,11 @@ export interface HoneyFormApi<Form extends HoneyFormBaseForm, FormContext = unde
    */
   readonly isFormDefaultsFetchingErred: boolean;
   /**
-   * A boolean value that indicates whether any field value in the form has changed.
-   * It is `false` by default and becomes `true` when any field value is changed, including a field value of a child form.
-   * It returns to `false` when the form is successfully submitted.
+   * A boolean value that indicates whether any field value in the form differs from its initial one,
+   * including a field value of a child form.
+   * It is `false` by default, becomes `true` when a field value is changed, and returns to `false`
+   * once every value is back to its initial one, or when the form is reset or successfully submitted.
+   * After a submission, the values are compared with the submitted ones.
    *
    * @default false
    */
@@ -185,7 +187,7 @@ export interface HoneyFormApi<Form extends HoneyFormBaseForm, FormContext = unde
    */
   submitForm: HoneyFormSubmit<Form, FormContext>;
   /**
-   * Reset the form to the initial state.
+   * Reset the form to the initial state, the forms nested in it included.
    */
   resetForm: HoneyFormReset<Form>;
   /**

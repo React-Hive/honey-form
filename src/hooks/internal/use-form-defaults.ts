@@ -63,10 +63,10 @@ export const useFormDefaults = <Form extends HoneyFormBaseForm, FormContext = un
   );
 
   /**
-   * Reads the stored values over the defaults the form was given again, as on creating the form -
-   * for the values another history entry holds in the query string.
+   * Puts back the defaults the form was given, with the values its storage holds now over them, as on
+   * creating the form.
    */
-  const rereadFormDefaultsFromStorage = () => {
+  const restoreFormDefaults = () => {
     formDefaultsRef.current = {
       ...givenFormDefaultsRef.current,
       ...readFormFromStorage(storage, fields, formName),
@@ -144,7 +144,7 @@ export const useFormDefaults = <Form extends HoneyFormBaseForm, FormContext = un
 
   return {
     formDefaultsRef,
-    rereadFormDefaultsFromStorage,
+    restoreFormDefaults,
     isFormDefaultsFetching,
     isFormDefaultsFetchingErred,
   };

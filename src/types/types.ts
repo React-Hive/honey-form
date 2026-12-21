@@ -865,15 +865,28 @@ export type HoneyFormFieldsRef<Form extends HoneyFormBaseChildForm, FormContext>
 
 export interface HoneyFormMarkChangedOptions {
   /**
-   * Whether the change marks the form as dirty.
+   * The child form the change was made in.
    */
-  dirty: boolean;
+  childFormId: HoneyFormId;
+  /**
+   * Whether the child form is dirty after the change.
+   */
+  isChildFormDirty: boolean;
+  /**
+   * Takes the child form's values as the ones its later changes are compared with. Called once the
+   * form the child form is nested in is submitted, its values with it.
+   */
+  acceptChildFormChanges: () => void;
+  /**
+   * If `true`, `isFormValid` and `isFormSubmitted` are left as they are.
+   */
+  keepFormStates: boolean;
 }
 
 /**
  * Applies a change made in a child form to the form it is nested in, as a field value change of
- * the form's own: clears `isFormValid` and `isFormSubmitted`, and marks the form dirty when the
- * change does.
+ * the form's own: clears `isFormValid` and `isFormSubmitted`, and keeps the form dirty for as long
+ * as the child form is.
  */
 export type HoneyFormMarkChanged = (options: HoneyFormMarkChangedOptions) => void;
 
@@ -967,7 +980,8 @@ interface BaseHoneyFormField<
    */
   readonly rawValue: FieldValue | undefined;
   /**
-   * The initial normalized value of the field.
+   * The normalized value `isDirty` compares the field with: its initial value, then the one last
+   * submitted, or set without marking the form dirty.
    *
    * @default undefined
    */
@@ -987,7 +1001,9 @@ interface BaseHoneyFormField<
    */
   readonly errors: HoneyFormFieldError[];
   /**
-   * Indicates whether the value has changed from its initial value.
+   * Indicates whether the value differs from `initialNormalizedValue`. Objects, arrays and files
+   * are compared by reference. The changes made in the child forms of a nested forms field are not
+   * told here, but by the `isFormDirty` of the forms.
    *
    * @default false
    */
@@ -1578,7 +1594,9 @@ interface SetFormValuesOptions {
    */
   updateDirtyValues?: boolean;
   /**
-   * Indicates whether setting a new form values should mark the form as "dirty".
+   * Indicates whether setting a new form values should mark the form as "dirty", which it does
+   * where they differ from the initial ones. If `false`, the values set to the fields not changed
+   * yet become the ones their later changes are compared with.
    *
    * @default true
    */

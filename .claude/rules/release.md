@@ -1,7 +1,6 @@
 ---
 paths:
   - "package.json"
-  - "pnpm-workspace.yaml"
   - ".github/workflows/*.yml"
   - "vite.config.ts"
   - "vite.docs.config.ts"
@@ -27,7 +26,7 @@ paths:
 
 `.github/workflows/publish.yml` runs on every push to the `release` branch:
 
-1. `actions/checkout`, Node `24.21.0`, pnpm from `packageManager` in `package.json` (12.4.1).
+1. `actions/checkout`, Node `24.21.0`, pnpm from `packageManager` in `package.json` (12.30.1).
 2. `pnpm install`.
 3. `pnpm publish --access public --no-git-checks`, signed in to npm by trusted publishing: the job's
    `id-token: write` lets pnpm request a GitHub OIDC token. npm runs the `prepublishOnly` script first:
@@ -73,14 +72,13 @@ playground from `src/docs/index.tsx` into `dist-docs/`. It is experimental and n
 
 ## Dependencies
 
-- Runtime: `@react-hive/honey-utils` (pinned exact, 5.2.0 since 8.22.0). Same author and org; upgrade in
+- Runtime: `@react-hive/honey-utils` (pinned exact, 5.3.0). Same author and org; upgrade in
   lockstep when it adds helpers this package needs. 5.0.0 changed some helpers' results (`isObject(null)` is
   `false`); the one `isObject` call here already checks for `null` first.
 - Peers: `react` and `react-dom` `^19`, plus `@mdx-js/react` (only used by `src/docs`).
 - Dev dependencies are pinned exact except `@types/react*`. TypeScript is 7, the native
   compiler, and `@types/node` stays on Node 24's line, the Node this package runs on.
 - pnpm (since 11) verifies the lockfile against supply-chain policies on install. Since 12 the lockfile also pins
-  pnpm itself (`packageManagerDependencies`), so a `packageManager` bump changes `pnpm-lock.yaml` too. `pnpm-workspace.yaml` carries a
-  `minimumReleaseAgeExclude` entry for `@react-hive/honey-utils@5.2.0` (pnpm added it on upgrading to it the day
-  after it was published). If `pnpm install` refuses a just-published version, add an exclusion there deliberately
-  rather than disabling the check.
+  pnpm itself (`packageManagerDependencies`), so a `packageManager` bump changes `pnpm-lock.yaml` too. If
+  `pnpm install` refuses a just-published version, add a `minimumReleaseAgeExclude` entry for it in a
+  `pnpm-workspace.yaml` deliberately rather than disabling the check.

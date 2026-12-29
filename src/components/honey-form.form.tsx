@@ -11,7 +11,8 @@ export type HoneyFormFormContent<Form extends HoneyFormBaseForm, FormContext = u
   | ((honeyFormApi: HoneyFormApi<Form, FormContext>) => ReactNode);
 
 export interface HoneyFormFormProps<Form extends HoneyFormBaseForm, FormContext = undefined>
-  extends RefAttributes<HTMLFormElement>,
+  extends
+    RefAttributes<HTMLFormElement>,
     Omit<FormHTMLAttributes<HTMLFormElement>, 'onSubmit' | 'children'> {
   children?: HoneyFormFormContent<Form, FormContext>;
 }

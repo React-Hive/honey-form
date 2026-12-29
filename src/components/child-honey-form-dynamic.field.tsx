@@ -16,9 +16,8 @@ type ChildHoneyFormDynamicFieldProps<
   ParentFieldName extends KeysWithArrayValues<ParentForm>,
   FieldName extends keyof ChildForm,
   FormContext,
-  ChildForm extends HoneyFormExtractChildForm<
-    ParentForm[ParentFieldName]
-  > = HoneyFormExtractChildForm<ParentForm[ParentFieldName]>,
+  ChildForm extends HoneyFormExtractChildForm<ParentForm[ParentFieldName]> =
+    HoneyFormExtractChildForm<ParentForm[ParentFieldName]>,
 > = ChildHoneyFormFieldConfig<ParentForm, ParentFieldName, FieldName, FormContext, ChildForm> & {
   name: FieldName;
   children: (field: HoneyFormField<ChildForm, FieldName, FormContext>) => ReactNode;
@@ -29,9 +28,8 @@ export const ChildHoneyFormDynamicField = <
   ParentFieldName extends KeysWithArrayValues<ParentForm>,
   FieldName extends keyof ChildForm,
   FormContext,
-  ChildForm extends HoneyFormExtractChildForm<
-    ParentForm[ParentFieldName]
-  > = HoneyFormExtractChildForm<ParentForm[ParentFieldName]>,
+  ChildForm extends HoneyFormExtractChildForm<ParentForm[ParentFieldName]> =
+    HoneyFormExtractChildForm<ParentForm[ParentFieldName]>,
 >({
   children,
   name,

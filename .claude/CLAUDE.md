@@ -23,18 +23,18 @@ pnpm test                                   # vitest, single run (watch is disab
 pnpm test src/__tests__/fields.spec.tsx     # one file
 pnpm coverage                               # v8 coverage report -> coverage/ (gitignored)
 pnpm exec vitest --watch                    # watch mode
-pnpm build                                  # webpack -> dist/ (ESM, CJS, dev CJS, .d.ts, README, LICENSE)
+pnpm build                                  # vite + tsc -> dist/ (ESM, CJS, dev CJS, .d.ts, README, LICENSE)
 pnpm clean                                  # rm -rf dist coverage
-pnpm exec tsc --noEmit -p tsconfig.json     # type check (no npm script exists)
-pnpm exec eslint src                        # lint (no npm script exists)
-pnpm exec prettier --check src              # formatting
-pnpm build-docs                             # experimental MDX playground -> dist-docs/
+pnpm typecheck                              # tsc --noEmit over src, specs and docs included
+pnpm lint                                   # oxlint over src
+pnpm format                                 # oxfmt, writes; `pnpm format:check` only reports
+pnpm build-docs                             # experimental MDX playground -> dist-docs/ (gitignored)
 ```
 
-Baseline (after 8.23.0): 26 test files / 242 tests pass. `tsc` reports one pre-existing error in
-`src/docs/index.tsx` (no type declarations for `.mdx`; `src/docs` is excluded from the library build).
-ESLint reports 42 pre-existing errors, mostly `no-explicit-any` and `ban-ts-comment`. Do not add new ones.
-Do not mass-fix old ones inside an unrelated change.
+Baseline (after 8.23.0): 26 test files / 242 tests pass. `pnpm typecheck` is clean.
+`pnpm lint` reports 42 pre-existing errors, mostly `no-explicit-any` and `ban-ts-comment`, so it exits with 1 and
+nothing runs it for you. Do not add new ones. Do not mass-fix old ones inside an unrelated change.
+`.oxlintrc.json` names every rule and turns the categories off, so an upgrade of Oxlint brings none of its own.
 
 ## Layout
 
@@ -58,7 +58,7 @@ src/
     use-multi-honey-forms.ts        collection of form APIs with submitForms/validateForms/resetForms
   components/           HoneyForm(+Provider/Form/DynamicField), ChildHoneyForm(+...), MultiHoneyForms
   __tests__/            hook-level specs; components/__tests__/ holds component specs
-  docs/                 MDX playground (webpack-docs.config.js), not part of the package
+  docs/                 MDX playground (vite.docs.config.ts), not part of the package
   tests.helpers.ts      defer() for promise validators (not exported from the package; only its .d.ts is emitted into dist)
 ```
 
@@ -66,8 +66,8 @@ src/
 
 ## Conventions
 
-- Formatting is Prettier: single quotes, semicolons, 100 columns, `arrowParens: avoid`, 2-space indent.
-  Run `pnpm exec prettier --write <files>` on anything you touch.
+- Formatting is Oxfmt (`.oxfmtrc.json`): single quotes, semicolons, 100 columns, `arrowParens: avoid`, 2-space
+  indent. Run `pnpm exec oxfmt <files>` on anything you touch. Markdown and MDX are laid out by hand and ignored.
 - File names are kebab-case. Components use a role suffix: `honey-form.provider.tsx`, `honey-form.form.tsx`,
   `honey-form-dynamic.field.tsx`. Every folder has an `index.ts` barrel; new exports must flow through
   `src/index.ts` to reach `dist/index.d.ts`.

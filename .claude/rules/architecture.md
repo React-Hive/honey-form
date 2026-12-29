@@ -299,12 +299,12 @@ are inside their provider.
 
 ## 11. Known rough edges
 
-- `FormOptions.mode` is unimplemented (`TODO: IMPLEMENT` in `types.ts`); ESLint flags the unused destructure.
+- `FormOptions.mode` is unimplemented (`TODO: IMPLEMENT` in `types.ts`); Oxlint flags the unused destructure.
 - `getChildFormsValues` carries a `@ts-expect-error` with a TODO because the return type depends on
   `FieldValue` being an array.
 - `ChildHoneyFormFormContent` / `ChildHoneyFormContextValue` have TODOs to pass `ParentForm` through the child
   API type.
-- `removeFormField` uses `delete` on computed keys (flagged by ESLint, intentional).
+- `removeFormField` uses `delete` on computed keys (flagged by Oxlint, intentional).
 - `minMaxLengthBuiltInFieldValidator` passes `{ min: maxLength, max: maxLength }` to the custom `minMax`
   message even when `min !== max`. Looks like a bug; confirm with the maintainer before changing.
 - `minMaxValueBuiltInFieldValidator` checks `!isUndefined(minValue) && fieldValue > maxValue` for the upper

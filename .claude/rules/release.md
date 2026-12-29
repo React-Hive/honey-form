@@ -3,8 +3,8 @@ paths:
   - "package.json"
   - "pnpm-workspace.yaml"
   - ".github/workflows/*.yml"
-  - "webpack.config.mjs"
-  - "webpack-docs.config.js"
+  - "vite.config.ts"
+  - "vite.docs.config.ts"
   - "tsconfig*.json"
 ---
 
@@ -31,7 +31,7 @@ paths:
 2. `pnpm install`.
 3. `pnpm publish --access public --no-git-checks`, signed in to npm by trusted publishing: the job's
    `id-token: write` lets pnpm request a GitHub OIDC token. npm runs the `prepublishOnly` script first:
-   `CI=1 pnpm clean && pnpm test && pnpm build`. A failing test blocks the publish.
+   `CI=1 pnpm clean && pnpm typecheck && pnpm test && pnpm build`. A type error or a failing test blocks the publish.
 
 So a release is:
 
@@ -46,29 +46,29 @@ force-pushing.
 ## Local pre-release check
 
 ```bash
-CI=1 pnpm clean && pnpm test && pnpm build
+CI=1 pnpm run prepublishOnly
 pnpm publish --dry-run --no-git-checks     # inspect the file list
-pnpm exec tsc --noEmit -p tsconfig.json    # expect only the known src/docs/index.tsx MDX error
-pnpm exec eslint src                       # expect the known 42 baseline errors, nothing new
+pnpm lint                                  # expect the known 42 baseline errors, nothing new
 ```
 
-## Build outputs (`pnpm build`, `webpack.config.mjs`)
+## Build outputs (`pnpm build`, `vite.config.ts`)
 
-Three webpack configs share `src/index.ts` as the entry and `tsconfig.build.json`
-(`declaration: true`, `sourceMap: true`, excludes `src/docs`, `__mocks__`, `__tests__`):
+Two runs of Vite share `src/index.ts` as the entry, in this order: `vite build` empties `dist` and writes the
+production bundles, `vite build --mode development` adds the development one. Vite checks no types: `tsc` does, with
+`tsconfig.build.json` (declarations only, excludes `src/docs`, `__mocks__`, `__tests__`):
 
 | Output | Mode | Export condition |
 | --- | --- | --- |
-| `dist/index.mjs` | production, ESM (`experiments.outputModule`) | `import`, `default` |
+| `dist/index.mjs` | production, ESM (keeps its whitespace, as Vite does for an ESM library) | `import`, `default` |
 | `dist/index.cjs` | production, CommonJS | `require` |
 | `dist/index.dev.cjs` | development, CommonJS | `development` |
-| `dist/**/*.d.ts` | from ts-loader | `types` -> `dist/index.d.ts` |
+| `dist/**/*.d.ts` | from `tsc` | `types` -> `dist/index.d.ts` |
 
-The ESM config also copies `README.md` and `LICENSE` into `dist/`. `package.json` `files` publishes `dist`
-only, excluding `__mocks__` and `__tests__`. Only `react` is marked external in webpack; anything else
+The script then copies `README.md` and `LICENSE` into `dist/`. `package.json` `files` publishes `dist`
+only, excluding `__mocks__` and `__tests__`. Only `react` and `react/jsx-runtime` are `external`; anything else
 imported from `src` (including `@react-hive/honey-utils`) is bundled.
 
-`pnpm build-docs` (`webpack-docs.config.js`, CommonJS config, `tsconfig-docs.json`) builds the MDX
+`pnpm build-docs` (`vite.docs.config.ts`) builds the MDX
 playground from `src/docs/index.tsx` into `dist-docs/`. It is experimental and not published.
 
 ## Dependencies
@@ -77,11 +77,10 @@ playground from `src/docs/index.tsx` into `dist-docs/`. It is experimental and n
   lockstep when it adds helpers this package needs. 5.0.0 changed some helpers' results (`isObject(null)` is
   `false`); the one `isObject` call here already checks for `null` first.
 - Peers: `react` and `react-dom` `^19`, plus `@mdx-js/react` (only used by `src/docs`).
-- Dev dependencies are pinned exact except `@types/react*`. TypeScript stays on 6 (TypeScript 7 drops the
-  compiler API ts-loader builds with) and `@types/node` on Node 24's line, the Node this package runs on.
-  `eslint-plugin-react` 7.37.5, its latest, does not list ESLint 10 as a peer - a warning, not an error.
+- Dev dependencies are pinned exact except `@types/react*`. TypeScript is 7, the native
+  compiler, and `@types/node` stays on Node 24's line, the Node this package runs on.
 - pnpm (since 11) verifies the lockfile against supply-chain policies on install. Since 12 the lockfile also pins
   pnpm itself (`packageManagerDependencies`), so a `packageManager` bump changes `pnpm-lock.yaml` too. `pnpm-workspace.yaml` carries a
-  `minimumReleaseAgeExclude` entry for `ts-loader@9.6.2` and `@react-hive/honey-utils@5.2.0` (pnpm added the
-  second on upgrading to it the day after it was published). If `pnpm install` refuses a just-published version,
-  add an exclusion there deliberately rather than disabling the check.
+  `minimumReleaseAgeExclude` entry for `@react-hive/honey-utils@5.2.0` (pnpm added it on upgrading to it the day
+  after it was published). If `pnpm install` refuses a just-published version, add an exclusion there deliberately
+  rather than disabling the check.

@@ -187,7 +187,9 @@ export interface HoneyFormFieldError {
  *   allowing for more detailed and comprehensive error handling, especially when multiple errors occur.
  */
 export type HoneyFormFieldValidationResult =
-  boolean | HoneyFormFieldErrorMessage | HoneyFormFieldError[];
+  | boolean
+  | HoneyFormFieldErrorMessage
+  | HoneyFormFieldError[];
 
 /**
  * A type representing a function that completes the asynchronous validation for a specific form field.

@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "allowSyntheticDefaultImports": true,
-    "types": ["node", "vitest/globals"]
+    "types": ["node", "mdx", "vitest/globals"]
   },
   "include": ["src"],
   "files": ["src/global.d.ts"]

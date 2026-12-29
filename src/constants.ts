@@ -4,7 +4,8 @@ export const __DEV__ = ENV !== 'production';
 
 export const NPM_PACKAGE_NAME = '@react-hive/honey-form';
 
-if (__DEV__ && typeof window !== 'undefined' && !process.env.VITEST_WORKER_ID) {
+// The build replaces `process.env.NODE_ENV` alone, and a page may have no `process`, or one without `env`
+if (__DEV__ && typeof window !== 'undefined' && !globalThis.process?.env?.VITEST_WORKER_ID) {
   console.info(
     `[${NPM_PACKAGE_NAME}]: You are running in development mode. ` +
       'This build is not optimized for production and may include extra checks or logs.',
